@@ -52,6 +52,9 @@ type Client struct {
 	CacheDir string
 	Offline  bool
 	Pause    time.Duration // wait between the two attempts
+	// Fresh is how young a cached copy must be to answer without asking upstream.
+	// Zero always goes live; the server sets it so page views are not upstream hits.
+	Fresh time.Duration
 }
 
 // New returns a Client. An empty cacheDir disables the fallback copy.
@@ -71,6 +74,12 @@ func (c *Client) Fetch(ctx context.Context, req Request) ([]byte, error) {
 		// Skipping the cache and the mirror too is what makes the degraded map
 		// testable.
 		return nil, ErrOffline
+	}
+
+	if c.Fresh > 0 {
+		if cached, err := c.load(req.CacheKey, c.Fresh); err == nil && req.Valid(cached) == nil {
+			return cached, nil
+		}
 	}
 
 	body, err := c.live(ctx, req, req.URL)

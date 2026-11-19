@@ -286,6 +286,42 @@ func TestCacheStillCatchesBothEndpointsDown(t *testing.T) {
 	}
 }
 
+// TestFreshCopySkipsUpstream is what keeps a run of page views from spending
+// Launch Library's hourly allowance, and what stops it once the copy ages out.
+func TestFreshCopySkipsUpstream(t *testing.T) {
+	cached := []byte(goodKp)
+	cases := []struct {
+		name string
+		age  time.Duration
+		live bool
+	}{
+		{"a copy from a minute ago answers", time.Minute, false},
+		{"a copy older than Fresh goes live", 30 * time.Minute, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			seedCache(t, dir, "kp", cached, tc.age)
+			reached := false
+			srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				w.Write(cached)
+			})
+
+			c := testClient(dir)
+			c.Fresh = 15 * time.Minute
+			if _, err := c.Fetch(context.Background(),
+				Request{URL: srv.URL, CacheKey: "kp", Valid: validKp}); err != nil {
+				t.Fatalf("fetch: %v", err)
+			}
+			if reached != tc.live {
+				t.Errorf("reached upstream = %v, want %v", reached, tc.live)
+			}
+		})
+	}
+}
+
 func TestOfflineFetchesNeitherEndpoint(t *testing.T) {
 	reached := func(w http.ResponseWriter, r *http.Request) {
 		t.Error("offline mode reached the network")
