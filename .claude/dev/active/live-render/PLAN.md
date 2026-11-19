@@ -81,12 +81,14 @@ was made on the assumption that the cron fires roughly on time; it does not.
 ## Steps
 
 - [x] M0. This file.
-- [ ] M1. `main.go`: fetch all feeds concurrently into one struct, layers draw from it.
-- [ ] M2. `sources.Client.Fresh`, with a test that a young copy never reaches upstream.
-- [ ] M3. `serve.go` + `-listen`, handler test (status, type, no-store, drawn at the
-      request's instant), `vercel.json`. Run locally and curl it.
-- [ ] M4. The SVG `<desc>` stops promising a 30-minute rebuild.
-- [ ] M5. Workflow drops the paused schedule and stays as CI: tests, sanitizer checks, and
+- [x] M1. `main.go`: fetch all feeds concurrently into one struct, layers draw from it.
+      Output byte-identical to the old code for the same instant, clean under `-race`.
+- [x] M2. `sources.Client.Fresh`, with a test that a young copy never reaches upstream.
+- [x] M3. `serve.go` + `-listen`, handler test (status, type, no-store, drawn at the
+      request's instant), `vercel.json`. Run locally and curl it: cold view 1.7 s, warm
+      65 ms, subsolar point 39.1E at 09:08 UTC (hand calculation 39.4E), sanitizer clean.
+- [x] M4. The SVG `<desc>` stops promising a 30-minute rebuild.
+- [x] M5. Workflow drops the paused schedule and stays as CI: tests, sanitizer checks, and
       a static copy on `space`. Docs: the lessons above go into `profile-readme.md`.
 - [ ] M6. **Lars:** import `LqrsLT/LqrsLT` on vercel.com, Root Directory
       `tools/space-map`, framework preset Go. Note the production URL.

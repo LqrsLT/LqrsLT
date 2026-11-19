@@ -27,10 +27,28 @@ GitHub sanitizes embedded/served SVG before display:
   Motion along a path uses CSS `offset-path`, not SMIL `<animateMotion>`.
 
 So any generated animation is a **self-contained SVG**: geometry as inline paths, motion as
-CSS keyframes. To feel "live" without a server, bake the clock into the CSS — give a periodic
-animation an `animation-duration` equal to its real-world period and a negative
-`animation-delay` equal to the elapsed time at generation, so it's phase-correct on load and
-a periodic rebuild only re-syncs it. (See the space-map plan for a worked example.)
+CSS keyframes. A baked clock (an `animation-duration` equal to the real-world period, a
+negative `animation-delay` equal to the elapsed time at generation) keeps the motion going
+at the right speed while the page is open.
+
+**A baked clock is correct at build time, not at load time.** CSS cannot read the time and
+the animation timeline starts when the page loads, so on load the image shows the moment it
+was built. Error equals the file's age. For anything that must match the real clock (the
+sun, the ISS), draw it at request time, see below.
+
+## Live images: draw on request, not on a cron
+
+- **Scheduled Actions do not run on time here.** The space map's `*/30` cron ran a median
+  4.9 h apart (worst 10.6 h) over 200 runs, every one of them green. Treat `schedule:` as
+  "a few times a day, maybe".
+- **raw.githubusercontent.com is not proxied by camo.** The profile links those images
+  directly, with `Cache-Control: max-age=300`. Any other host goes through camo.
+- **Camo honours `no-cache`.** An origin answering `Cache-Control: no-cache, no-store,
+  must-revalidate, max-age=0` is fetched on every view (`x-cache: MISS`, `age: 0`). The view
+  counter badge relies on this. Camo's timeout is undocumented, so answer in a few seconds.
+- So a live image is a small server that renders per request with that header. The space map
+  does this (`go run ./tools/space-map -listen :8080`, deployed on Vercel), reusing upstream
+  answers for 15 minutes so page views don't become upstream requests.
 
 ## Light / dark theming
 
@@ -57,7 +75,7 @@ Rules of thumb for a new one:
   the profile. Cache the last good response as a fallback for rate limits.
 - GitHub **disables scheduled workflows after ~60 days of repo inactivity**. `keepalive.yml`
   covers this: an empty commit on `main`, monthly. A push from a generator workflow doesn't
-  substitute for it — those land on `space` / `output`, not the default branch. If the map
+  substitute for it — those land on `output`, not the default branch. If the snake
   ever does freeze, `workflow_dispatch` restarts it and the cron resumes.
 
 ## Verifying a change
