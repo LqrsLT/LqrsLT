@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/LqrsLT/LqrsLT/tools/space-map/data"
@@ -48,15 +49,6 @@ func main() {
 const runBudget = 4 * time.Minute
 
 func run(outDir, cacheDir string, offline bool, now time.Time) error {
-	sky := render.Sky{Generated: now}
-
-	// The basemap is embedded, so this only fails if the binary is broken.
-	bm, err := data.LoadBasemap()
-	if err != nil {
-		return err
-	}
-	sky.LandPath = bm.Land
-
 	if offline {
 		log.Print("offline mode, no sources fetched")
 	}
@@ -64,18 +56,10 @@ func run(outDir, cacheDir string, offline bool, now time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), runBudget)
 	defer cancel()
 
-	// The sun needs no network, so this layer is always present.
-	sky.Terminator = buildTerminator(sky.Generated)
-	sky.Legend = []render.LegendItem{
-		{Colour: render.SunCore, Label: "daylight"},
+	svg, err := draw(fetchFeeds(ctx, client, now), now)
+	if err != nil {
+		return err
 	}
-
-	addStation(ctx, client, &sky, now)
-	addEclipse(&sky, now)
-	addAurora(ctx, client, &sky, now)
-	addLaunches(ctx, client, &sky, now)
-
-	svg := render.Document(sky)
 
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return fmt.Errorf("create out dir: %w", err)
@@ -89,6 +73,60 @@ func run(outDir, cacheDir string, offline bool, now time.Time) error {
 	return nil
 }
 
+// feeds is every upstream answer one map is drawn from. Each source carries its
+// own error, so a feed that failed drops its layer and no other.
+type feeds struct {
+	station    *astro.TLE
+	stationErr error
+
+	kp    sources.Geomagnetic
+	kpErr error
+
+	grid    *astro.AuroraGrid
+	gridErr error
+
+	launches    []sources.Launch
+	launchesErr error
+}
+
+// fetchFeeds asks every source at once, so a map costs the slowest feed rather
+// than all of them in turn. That is most of a page view's wait on a cold server.
+func fetchFeeds(ctx context.Context, client *sources.Client, now time.Time) feeds {
+	var f feeds
+	var wg sync.WaitGroup
+	wg.Go(func() { f.station, f.stationErr = sources.ISS(ctx, client, now) })
+	wg.Go(func() { f.kp, f.kpErr = sources.Kp(ctx, client, now) })
+	wg.Go(func() { f.grid, f.gridErr = sources.AuroraForecast(ctx, client, now) })
+	wg.Go(func() { f.launches, f.launchesErr = sources.Launches(ctx, client, now) })
+	wg.Wait()
+	return f
+}
+
+// draw renders the map for one instant from feeds already fetched.
+func draw(f feeds, now time.Time) (string, error) {
+	sky := render.Sky{Generated: now}
+
+	// The basemap is embedded, so this only fails if the binary is broken.
+	bm, err := data.LoadBasemap()
+	if err != nil {
+		return "", err
+	}
+	sky.LandPath = bm.Land
+
+	// The sun needs no network, so this layer is always present.
+	sky.Terminator = buildTerminator(sky.Generated)
+	sky.Legend = []render.LegendItem{
+		{Colour: render.SunCore, Label: "daylight"},
+	}
+
+	addStation(&sky, f, now)
+	addEclipse(&sky, now)
+	addAurora(&sky, f, now)
+	addLaunches(&sky, f, now)
+
+	return render.Document(sky), nil
+}
+
 // terminatorStepDeg is how finely the day/night boundary is traced. Two degrees
 // is under three pixels of spacing on a 1000px map.
 const terminatorStepDeg = 2.0
@@ -99,10 +137,10 @@ const trackStep = 30 * time.Second
 
 // addStation draws half an orbit of ground track either side of now, with the
 // station riding the leg it is on. A whole orbit each way reads as clutter.
-func addStation(ctx context.Context, client *sources.Client, sky *render.Sky, now time.Time) {
-	tle, err := sources.ISS(ctx, client, now)
-	if err != nil {
-		log.Printf("iss unavailable: %v", err)
+func addStation(sky *render.Sky, f feeds, now time.Time) {
+	tle := f.station
+	if f.stationErr != nil {
+		log.Printf("iss unavailable: %v", f.stationErr)
 		return
 	}
 
@@ -312,13 +350,13 @@ type auroraSide struct {
 
 // addAurora draws the ground tonight's aurora can be seen from. The renderer
 // masks it to the dark side, so only the half anyone could look at shows.
-func addAurora(ctx context.Context, client *sources.Client, sky *render.Sky, now time.Time) {
-	kp, kpErr := sources.Kp(ctx, client, now)
+func addAurora(sky *render.Sky, f feeds, now time.Time) {
+	kp, kpErr := f.kp, f.kpErr
 	if kpErr != nil {
 		log.Printf("kp unavailable: %v", kpErr)
 	}
 
-	sides, err := auroraFootprint(ctx, client, now, kp, kpErr)
+	sides, err := auroraFootprint(f)
 	if err != nil {
 		log.Printf("aurora unavailable: %v", err)
 		return
@@ -362,22 +400,21 @@ func addAurora(ctx context.Context, client *sources.Client, sky *render.Sky, now
 
 // auroraFootprint prefers the forecast grid, which has the oval's real lopsided
 // shape, and falls back to a circle drawn from the last Kp reading.
-func auroraFootprint(ctx context.Context, client *sources.Client, now time.Time,
-	kp sources.Geomagnetic, kpErr error,
-) ([]auroraSide, error) {
-	grid, err := sources.AuroraForecast(ctx, client, now)
-	if err == nil {
+func auroraFootprint(f feeds) ([]auroraSide, error) {
+	if f.gridErr == nil {
+		grid := f.grid
 		log.Printf("aurora forecast for %s", grid.Forecast.Format(time.RFC3339))
 		return []auroraSide{
 			{north: true, bands: grid.Footprint(true), reach: reachOf(grid, true)},
 			{north: false, bands: grid.Footprint(false), reach: reachOf(grid, false)},
 		}, nil
 	}
-	log.Printf("aurora forecast unavailable: %v", err)
-	if kpErr != nil {
-		return nil, kpErr
+	log.Printf("aurora forecast unavailable: %v", f.gridErr)
+	if f.kpErr != nil {
+		return nil, f.kpErr
 	}
 
+	kp := f.kp
 	log.Printf("falling back to the Kp %.2f oval", kp.Kp)
 	var sides []auroraSide
 	for _, north := range []bool{true, false} {
@@ -475,10 +512,10 @@ const dutchLat = 52.5
 
 // addLaunches puts a dot on every pad flying in the next 30 days, rings the
 // soonest one, and lists the next few under the map.
-func addLaunches(ctx context.Context, client *sources.Client, sky *render.Sky, now time.Time) {
-	launches, err := sources.Launches(ctx, client, now)
-	if err != nil {
-		log.Printf("launches unavailable: %v", err)
+func addLaunches(sky *render.Sky, f feeds, now time.Time) {
+	launches := f.launches
+	if f.launchesErr != nil {
+		log.Printf("launches unavailable: %v", f.launchesErr)
 		return
 	}
 	if len(launches) == 0 {
