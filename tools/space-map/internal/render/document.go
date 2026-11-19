@@ -52,9 +52,9 @@ func Document(sky Sky) string {
 	// Stamping the build time is the only way to tell a stale image from a
 	// frozen workflow, since camo serves whatever it last cached either way.
 	if sky.Generated.IsZero() {
-		b.WriteString(`<desc>Day and night on Earth right now, rebuilt every 30 minutes.</desc>`)
+		b.WriteString(`<desc>Day and night on Earth right now.</desc>`)
 	} else {
-		fmt.Fprintf(&b, `<desc>Day and night on Earth at %s UTC, rebuilt every 30 minutes.</desc>`,
+		fmt.Fprintf(&b, `<desc>Day and night on Earth at %s UTC.</desc>`,
 			Esc(sky.Generated.UTC().Format("2006-01-02 15:04")))
 	}
 
