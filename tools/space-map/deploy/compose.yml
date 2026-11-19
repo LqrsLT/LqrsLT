@@ -1,0 +1,23 @@
+# The container name is the hostname cloudflared forwards to: http://space:59453.
+# No ports are published, so nothing but containers on the tunnel network reach it.
+name: space-map
+
+services:
+  space:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: space
+    restart: unless-stopped
+    volumes:
+      - cache:/cache
+    networks:
+      - tunnel
+
+volumes:
+  cache:
+
+networks:
+  tunnel:
+    external: true
+    name: ${TUNNEL_NETWORK:?set TUNNEL_NETWORK in .env to cloudflared's docker network}

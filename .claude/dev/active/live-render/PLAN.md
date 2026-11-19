@@ -49,8 +49,9 @@ for a few seconds and check on the live profile.
 
 The Raspberry Pi 5 at home, at `https://space.larstokkie.com/`, behind a Cloudflare
 Tunnel. The domain's DNS is already on Cloudflare, so the tunnel needs no port forwarding,
-keeps the home address private and terminates TLS. The server is one static arm64 binary
-under a hardened systemd unit (`tools/space-map/deploy/`).
+keeps the home address private and terminates TLS. The server runs as a container named
+`space` on cloudflared's Docker network, reached as `http://space:59453` like the other
+tunnel services, with no published ports (`tools/space-map/deploy/`).
 
 Vercel Hobby was the first pick and works too (its Go runtime runs a plain `net/http`
 server on `PORT`). The Pi won on two counts: no new account, and a process that stays up,
@@ -101,9 +102,11 @@ was made on the assumption that the cron fires roughly on time; it does not.
 - [x] M5. Workflow drops the paused schedule and stays as CI: tests, sanitizer checks, and
       a static copy on `space`. Docs: the lessons above go into `profile-readme.md`.
 - [x] M6. Move the host to the Pi: root route, background refresh, `-cache` for the
-      server, `vercel.json` gone, systemd unit (passes `systemd-analyze verify`) and
-      `deploy/README.md`. Locally every view took 65-74 ms off the warm cache.
-- [ ] M7. **Lars:** install on the Pi and create the tunnel, per `deploy/README.md`.
+      server, `vercel.json` gone, Docker image (distroless, nonroot) and compose file
+      joining cloudflared's network, `deploy/README.md`. Locally every view took 65-74 ms
+      off the warm cache. The image is unbuilt so far: no Docker daemon on the dev machine.
+- [ ] M7. **Lars:** `docker compose up -d --build` on the Pi and add the public hostname
+      `space.larstokkie.com` → `http://space:59453`, per `deploy/README.md`.
       Check `curl -sI https://space.larstokkie.com/`: 200, `image/svg+xml`, `no-store`,
       `cf-cache-status` not `HIT`.
 - [ ] M8. README: restore the section with `https://space.larstokkie.com/` and a

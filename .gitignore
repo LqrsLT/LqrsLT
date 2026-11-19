@@ -11,3 +11,6 @@ cache/
 /tools/space-map/space-map
 /tools/space-map/cmd/*/buildbasemap
 /tools/space-map/cmd/*/buildeclipses
+
+# The Pi's tunnel network name for the space map container, local to each machine
+tools/space-map/deploy/.env

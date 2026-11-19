@@ -1,48 +1,50 @@
 # Running the space map on the Pi
 
 The profile embeds `https://space.larstokkie.com/`. GitHub's camo fetches it on every
-view, Cloudflare carries it down a tunnel to the Pi 5, and `space-map -listen` draws the
-map for that instant. Feeds are refreshed every 10 minutes in the background, so a view
-never waits on upstream.
+view, Cloudflare carries it down the tunnel to the Pi 5, and the `space` container draws
+the map for that instant. Feeds are refreshed every 10 minutes in the background, so a
+view never waits on upstream.
 
 ```
-camo → Cloudflare → cloudflared (Pi) → space-map on 127.0.0.1:8080
+camo → Cloudflare → cloudflared container → http://space:59453
 ```
 
-## Install the server
+The container sits on cloudflared's Docker network and publishes no ports, the same way
+the other tunnel services are reached by name.
 
-From the dev machine, in `tools/space-map`:
-
-```bash
-GOOS=linux GOARCH=arm64 go build -o space-map .
-scp space-map deploy/space-map.service <pi>:
-```
+## Install
 
 On the Pi:
 
 ```bash
-sudo install -m 755 space-map /usr/local/bin/space-map
-sudo install -m 644 space-map.service /etc/systemd/system/space-map.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now space-map
+git clone https://github.com/LqrsLT/LqrsLT.git
+cd LqrsLT/tools/space-map/deploy
 
-curl -sI http://127.0.0.1:8080/      # 200, image/svg+xml, no-store
-journalctl -u space-map -f           # one map's worth of log lines per view
+# the network cloudflared is on, which this container has to join
+docker inspect cloudflared -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}'
+echo "TUNNEL_NETWORK=<that network>" > .env
+
+docker compose up -d --build
+docker compose logs -f
 ```
 
-The first view can land before the first refresh finishes. Launch Library has taken 26 s
-to answer, so give it half a minute after a start.
+Swap `cloudflared` in the inspect line for whatever that container is called. The first
+view can land before the first refresh finishes, and Launch Library has taken 26 s to
+answer, so give it half a minute after a start.
+
+Check it from inside the network (the image has no shell, so curl comes along for the ride):
+
+```bash
+docker run --rm --network <that network> curlimages/curl -sI http://space:59453/
+```
+
+Want: `200`, `image/svg+xml`, `no-store`.
 
 ## Put it on space.larstokkie.com
 
-The domain's DNS is already on Cloudflare, so a tunnel needs no port forwarding and keeps
-the home address private. In the Cloudflare dashboard, Zero Trust → Networks → Tunnels:
-
-1. Create a tunnel, type Cloudflared, name it `pi`.
-2. Choose Debian, arm64, and run the install command it shows on the Pi. That installs
-   `cloudflared` as its own service, holding the tunnel token.
-3. Add a public hostname: subdomain `space`, domain `larstokkie.com`, service `HTTP`,
-   URL `localhost:8080`. Cloudflare creates the DNS record.
+Cloudflare dashboard, Zero Trust → Networks → Tunnels, the existing tunnel → Public
+hostnames → Add: subdomain `space`, domain `larstokkie.com`, service `HTTP`, URL
+`space:59453`.
 
 ## Check it from outside
 
@@ -61,5 +63,8 @@ Then load github.com/LqrsLT and check the night side against the real time.
 
 ## Update
 
-Rebuild, copy, `sudo install` the binary again, then `sudo systemctl restart space-map`.
-The cache lives in `/var/cache/space-map` and survives the restart.
+```bash
+git pull && docker compose up -d --build
+```
+
+The cache lives in the `space-map_cache` volume and survives a rebuild.
