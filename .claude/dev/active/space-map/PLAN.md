@@ -208,7 +208,7 @@ seeded launch layer is exactly what would hide it.
   live, but it adds a deploy, a domain and a service to keep alive for a profile
   decoration. This matches the snake pattern and is free on public repos.
   **Reversed 2026-11-19:** the cron ran a median 5 h apart, so the map loaded hours behind.
-  The map is now drawn per request on Vercel, see `../live-render/PLAN.md`.
+  The map is now drawn per request on the Pi, see `../live-render/PLAN.md`.
 
 ## Verification
 

@@ -47,8 +47,11 @@ sun, the ISS), draw it at request time, see below.
   must-revalidate, max-age=0` is fetched on every view (`x-cache: MISS`, `age: 0`). The view
   counter badge relies on this. Camo's timeout is undocumented, so answer in a few seconds.
 - So a live image is a small server that renders per request with that header. The space map
-  does this (`go run ./tools/space-map -listen :8080`, deployed on Vercel), reusing upstream
-  answers for 15 minutes so page views don't become upstream requests.
+  does this (`space-map -listen`, on the Pi behind a Cloudflare Tunnel at
+  `space.larstokkie.com`), refreshing feeds in the background so a view never waits on
+  upstream. Setup: `tools/space-map/deploy/README.md`.
+- **Cloudflare's Bot Fight Mode breaks this.** Camo is a bot and gets a challenge page,
+  which shows as a broken image. WAF rules cannot exempt one hostname, so keep it off.
 
 ## Light / dark theming
 

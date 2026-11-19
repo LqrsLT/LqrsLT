@@ -31,7 +31,7 @@ camo at all (the profile HTML links them directly) and carry `max-age=300`.
 | CSS-only fix | n/a | | Impossible. CSS cannot read the time, and the animation timeline starts at load. |
 | External cron → `workflow_dispatch` every 15 min | ≤ ~22 min (15 trigger + 1-2 run + 5 raw cache) | cron-job.org account, a PAT stored there, ~96 runs a day | Better, still a snapshot, still leans on Actions queueing. |
 | Pre-rendered frames + redirect by hour | ≤ frame step | a server to pick the frame | Strictly worse than drawing on request. |
-| **Draw on request** | **~0 for sun, night and ISS; feeds ≤ 15 min** | a free Vercel project | **Chosen.** |
+| **Draw on request** | **~0 for sun, night and ISS; feeds ≤ ~10 min** | the Pi 5 and a Cloudflare Tunnel | **Chosen.** |
 
 ### Why drawing on request works through camo
 
@@ -47,14 +47,24 @@ for a few seconds and check on the live profile.
 
 ### Host
 
-Vercel Hobby. The Go runtime (Beta) runs a plain `net/http` server that listens on
-`PORT`, from a `main.go` next to `go.mod`, which is exactly the shape of
-`tools/space-map`. Standard library only, so nothing to vendor. capsule-render and
-github-readme-stats already serve this profile from Vercel.
+The Raspberry Pi 5 at home, at `https://space.larstokkie.com/`, behind a Cloudflare
+Tunnel. The domain's DNS is already on Cloudflare, so the tunnel needs no port forwarding,
+keeps the home address private and terminates TLS. The server is one static arm64 binary
+under a hardened systemd unit (`tools/space-map/deploy/`).
 
-Rejected: Cloudflare Workers (no native Go; WASM on a 10 ms CPU free tier, and decoding
-the OVATION grid alone takes longer), Render free (sleeps, 30-60 s wake, camo gives up),
-Cloud Run (needs a billing account), Fly (no free tier).
+Vercel Hobby was the first pick and works too (its Go runtime runs a plain `net/http`
+server on `PORT`). The Pi won on two counts: no new account, and a process that stays up,
+so a background refresh keeps every feed warm and no view ever waits on upstream. On a
+serverless host nearly every profile view would be a cold start paying the slowest feed,
+and Launch Library has taken 26 s. The cost is uptime: if the Pi or the home line is down,
+the profile shows a broken image, and Markdown has no fallback.
+
+Also rejected: Cloudflare Workers (no native Go; WASM on a 10 ms CPU free tier, and
+decoding the OVATION grid alone takes longer), Render free (sleeps, 30-60 s wake, camo
+gives up), Cloud Run (needs a billing account), Fly (no free tier).
+
+**Bot Fight Mode has to stay off** on the zone. Camo is a bot, Bot Fight Mode answers it
+with a challenge page, and Cloudflare's docs say WAF rules cannot exempt one hostname.
 
 This reverses the space-map plan's "Actions over a hosted renderer" decision. That one
 was made on the assumption that the cron fires roughly on time; it does not.
@@ -62,18 +72,18 @@ was made on the assumption that the cron fires roughly on time; it does not.
 ## Approach
 
 - **Same renderer, two front ends.** `main.go` keeps writing `dist/space-map.svg`.
-  `-listen` (defaulting to `:$PORT` when the host sets it) serves `GET /space-map.svg`
-  instead, drawn for the instant the request arrived. One code path, so the workflow's
+  `-listen` serves `GET /` instead, drawn for the instant the request arrived. Any other
+  path is a 404, so a favicon request does not cost a map. One code path, so the workflow's
   sanitizer checks on the file still vouch for what the server sends.
 - **Split fetching from drawing.** Today each layer fetches its own feed in turn, so a
   map takes the sum of four round trips. Fetch the four feeds side by side first, then
   draw from the answers. A cold request then costs the slowest feed, not all of them.
-- **Reuse a fresh answer.** `Client.Fresh` serves a stored copy younger than 15 minutes
-  without asking upstream. Launch Library allows about fifteen anonymous requests an hour
-  per address, and a burst of views should not spend them. Zero (the generator) keeps
-  going live every run.
-- **A deadline per view.** Upstream gets 4 s. A feed that misses it drops its layer for
-  that one view, the same degradation the generator already has. Measured from the dev
+- **Keep the feeds warm.** A background loop fetches every feed every 10 minutes with
+  no `Fresh` window, so it always goes live and stores what it gets. Views read through a
+  client with `Fresh` at 30 minutes, which rides out a missed refresh. Launch Library
+  allows about fifteen anonymous requests an hour per address, so views must not reach it.
+- **A deadline per view.** Only matters when the cache is cold or stale: upstream gets
+  4 s, and a feed that misses it drops its layer for that one view. Measured from the dev
   machine: Celestrak 0.7 s, GFZ 0.1 s, SWPC 0.2 s, Launch Library 2.9 s (mirror 1.8 s).
 - **`Cache-Control: no-cache, no-store, must-revalidate, max-age=0`**, the same header the
   view counter sends.
@@ -90,28 +100,30 @@ was made on the assumption that the cron fires roughly on time; it does not.
 - [x] M4. The SVG `<desc>` stops promising a 30-minute rebuild.
 - [x] M5. Workflow drops the paused schedule and stays as CI: tests, sanitizer checks, and
       a static copy on `space`. Docs: the lessons above go into `profile-readme.md`.
-- [ ] M6. **Lars:** import `LqrsLT/LqrsLT` on vercel.com, Root Directory
-      `tools/space-map`, framework preset Go. Note the production URL.
-- [ ] M7. README: restore the section with `https://<project>.vercel.app/space-map.svg`
-      and a paragraph that no longer claims a rebuild cadence. Only once M6 answers 200,
-      a broken image on the profile is the one outcome not allowed.
-- [ ] M8. Verify on github.com/LqrsLT: the night side matches the real terminator at load,
+- [x] M6. Move the host to the Pi: root route, background refresh, `-cache` for the
+      server, `vercel.json` gone, systemd unit (passes `systemd-analyze verify`) and
+      `deploy/README.md`. Locally every view took 65-74 ms off the warm cache.
+- [ ] M7. **Lars:** install on the Pi and create the tunnel, per `deploy/README.md`.
+      Check `curl -sI https://space.larstokkie.com/`: 200, `image/svg+xml`, `no-store`,
+      `cf-cache-status` not `HIT`.
+- [ ] M8. README: restore the section with `https://space.larstokkie.com/` and a
+      paragraph that no longer claims a rebuild cadence. Only once M7 answers 200, a
+      broken image on the profile is the one outcome not allowed.
+- [ ] M9. Verify on github.com/LqrsLT: the night side matches the real terminator at load,
       and still does on a reload hours later. Note how long the image takes to appear.
 
 ## Verification
 
 ```bash
 cd tools/space-map && go test ./...
-go run . -listen :8080 &
-curl -sI localhost:8080/space-map.svg            # 200, image/svg+xml, no-store
-curl -s localhost:8080/space-map.svg | grep -o '<desc>[^<]*'   # today's time, to the minute
+go run . -listen 127.0.0.1:8080 &
+curl -sI 127.0.0.1:8080/                         # 200, image/svg+xml, no-store
+curl -s 127.0.0.1:8080/ | grep -o '<desc>[^<]*'  # today's time, to the minute
 ```
 
 ## Open questions
 
-- Camo's real timeout. If cold views come back broken, the budget is the first knob, and a
-  snapshot from the workflow as a cold-start seed is the second.
-- Does SWPC answer Vercel's addresses? If not, the Kp oval carries the aurora layer there,
-  which is what it was built for.
-- A cold instance gets no benefit from `Fresh`, so every first view after idle pays the
-  slowest feed. Measure it on the live profile before doing anything about it.
+- Camo's real timeout. With a warm cache a view is answered in well under a second, so
+  this should only bite straight after a restart.
+- Home uptime. If the profile shows a broken map, check the Pi and `cloudflared` first.
+  A free uptime monitor on `space.larstokkie.com` would say so before a visitor does.

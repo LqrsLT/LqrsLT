@@ -2,7 +2,7 @@ name: Generate space map
 
 on:
   # No schedule: GitHub ran the old */30 cron a median 5 hours apart. The profile
-  # embeds the map drawn per request instead (space-map -listen, on Vercel). This
+  # embeds the map drawn per request instead (space-map -listen, on the Pi). This
   # job stays as the check that the renderer's output survives GitHub, and keeps
   # a static copy on the space branch.
   workflow_dispatch:
