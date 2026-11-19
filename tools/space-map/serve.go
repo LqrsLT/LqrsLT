@@ -5,8 +5,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/LqrsLT/LqrsLT/tools/space-map/internal/sources"
@@ -16,29 +14,43 @@ import (
 // it drops its layer for that view, since camo shows a slow image as broken.
 const serveBudget = 4 * time.Second
 
-// serveFresh is how long one answer from a feed is reused across page views.
-// Launch Library allows about fifteen anonymous requests an hour per address.
-const serveFresh = 15 * time.Minute
+// refreshEvery is how often the server fetches every feed on its own, so a page
+// view is answered from what is already on disk instead of waiting on upstream.
+const refreshEvery = 10 * time.Minute
 
-// listenFromEnv is where a host like Vercel says to listen, via PORT.
-func listenFromEnv() string {
-	if port := os.Getenv("PORT"); port != "" {
-		return ":" + port
-	}
-	return ""
-}
+// serveFresh is how old a stored feed may get before a page view asks upstream
+// itself. Long enough to ride out a refresh that failed or ran slow.
+const serveFresh = 30 * time.Minute
 
 // serve answers every request with the map drawn for the moment it arrived,
 // which is the one thing a file rebuilt on a schedule cannot do.
-func serve(addr string) error {
-	// The working directory is read-only on a serverless host, the temp dir is not.
-	client := sources.New(filepath.Join(os.TempDir(), "space-map"), false)
-	client.Fresh = serveFresh
+func serve(addr, cacheDir string) error {
+	go refresh(sources.New(cacheDir, false))
 
+	views := sources.New(cacheDir, false)
+	views.Fresh = serveFresh
+
+	log.Printf("serving the map on %s", addr)
+	return http.ListenAndServe(addr, routes(views, time.Now))
+}
+
+// refresh keeps the cache warm. Its client has no Fresh window, so every pass
+// goes live and stores what it gets, and a failed feed keeps its last copy.
+func refresh(client *sources.Client) {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), runBudget)
+		fetchFeeds(ctx, client, time.Now().UTC())
+		cancel()
+		time.Sleep(refreshEvery)
+	}
+}
+
+// routes serves the map at the root and nothing else, so a browser asking for
+// a favicon gets a 404 rather than a map drawn for it.
+func routes(client *sources.Client, clock func() time.Time) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("GET /space-map.svg", mapHandler(client, time.Now))
-	log.Printf("serving /space-map.svg on %s", addr)
-	return http.ListenAndServe(addr, mux)
+	mux.Handle("GET /{$}", mapHandler(client, clock))
+	return mux
 }
 
 func mapHandler(client *sources.Client, clock func() time.Time) http.HandlerFunc {

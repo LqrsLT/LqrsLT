@@ -25,14 +25,14 @@ func main() {
 	offline := flag.Bool("offline", false, "force every network source to fail, for testing degradation")
 	at := flag.String("at", "", "render the sky at an RFC3339 instant instead of now, for eyeballing other times of day")
 	cache := flag.String("cache", "cache", "directory holding the last good response from each source")
-	listen := flag.String("listen", listenFromEnv(), "serve the map over HTTP on this address, drawn per request, instead of writing a file")
+	listen := flag.String("listen", "", "serve the map over HTTP on this address, drawn per request, instead of writing a file")
 	flag.Parse()
 
 	log.SetFlags(0)
 	log.SetPrefix("space-map: ")
 
 	if *listen != "" {
-		log.Fatal(serve(*listen))
+		log.Fatal(serve(*listen, *cache))
 	}
 
 	now := time.Now().UTC()
