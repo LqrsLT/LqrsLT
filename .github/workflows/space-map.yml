@@ -1,10 +1,10 @@
 name: Generate space map
 
 on:
-  # Paused while the map is off the profile: a build-time snapshot drifts hours
-  # behind the real sky between throttled cron runs.
-  # schedule:
-  #   - cron: "*/30 * * * *"
+  # No schedule: GitHub ran the old */30 cron a median 5 hours apart. The profile
+  # embeds the map drawn per request instead (space-map -listen, on Vercel). This
+  # job stays as the check that the renderer's output survives GitHub, and keeps
+  # a static copy on the space branch.
   workflow_dispatch:
   push:
     branches:

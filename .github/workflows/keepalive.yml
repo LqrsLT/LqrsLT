@@ -1,9 +1,9 @@
 name: Keepalive
 
 # GitHub disables scheduled workflows after 60 days of repo inactivity, which
-# would freeze the space map. An empty commit on the default branch resets that
-# clock. space-map.yml pushes every 30 minutes but only to the `space` branch,
-# so it does not count.
+# would freeze the snake. An empty commit on the default branch resets that
+# clock. snake.yml pushes daily but only to the `output` branch, so it does not
+# count.
 on:
   schedule:
     # 02:23 UTC on the 1st. Off-the-hour on purpose: GitHub drops or delays cron
