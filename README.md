@@ -20,6 +20,7 @@
 - 🌱 Currently doing a Computer Science minor at Utrecht University, learning about compilers and haskell
 - 🔭 Looking for a master’s programme that sounds fun (suggestions welcome!)
 - 🛠️ Learning by building: real projects for friends, from websites to hardware
+- 🌐 My portfolio lives at **[larstokkie.com](https://larstokkie.com)**
 - 📫 You can reach me at **LarsTokkie@gmail.com**
 
 ## 🛠️ Tech Stack
@@ -82,6 +83,9 @@
 ## 🤝 Connect With Me
 
 <div align="center">
+  <a href="https://larstokkie.com">
+    <img src="https://img.shields.io/badge/larstokkie.com-2C5364?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website: larstokkie.com"/>
+  </a>
   <a href="mailto:LarsTokkie@gmail.com">
     <img src="https://img.shields.io/badge/Gmail-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Gmail"/>
   </a>
